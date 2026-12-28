@@ -84,11 +84,19 @@ class RacoGameAssistant(private val context: Context) : LifecycleOwner, ViewMode
      * for TYPE_APPLICATION_OVERLAY on Android 11+.
      */
     private fun createOverlayContext(): Context {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val display = displayManager.getDisplay(android.view.Display.DEFAULT_DISPLAY)
             if (display != null) {
                 return context.createWindowContext(
                     display,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    null
+                )
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val display = displayManager.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            if (display != null) {
+                return context.createDisplayContext(display).createWindowContext(
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     null
                 )
