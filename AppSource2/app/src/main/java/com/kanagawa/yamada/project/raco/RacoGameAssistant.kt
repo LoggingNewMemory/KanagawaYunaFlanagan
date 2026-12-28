@@ -188,12 +188,15 @@ class RacoGameAssistant(private val context: Context) : LifecycleOwner, ViewMode
 
     fun show(packageName: String) {
         currentPackageState.value = packageName
+        activeAyundaPresetState.value = ""
         
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             try {
-                val p = ProcessBuilder("su", "-c", "cat /data/ProjectRaco/modes/$packageName").redirectErrorStream(true).start()
-                val cmdMode = p.inputStream.bufferedReader().use { it.readLine() }?.trim() ?: "4"
+                val p = ProcessBuilder("su", "-c", "cat /data/ProjectRaco/modes/$packageName 2>/dev/null").redirectErrorStream(true).start()
+                val lines = p.inputStream.bufferedReader().use { it.readLines() }
                 p.waitFor()
+                val cmdMode = lines.firstOrNull()?.trim() ?: "4"
+                val savedAyundaPreset = if (lines.size >= 3) lines[2] else ""
                 val label = when(cmdMode) {
                     "3" -> "Balanced"
                     "2" -> "Powersave"
@@ -202,6 +205,7 @@ class RacoGameAssistant(private val context: Context) : LifecycleOwner, ViewMode
                 }
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     selectedModeState.value = label
+                    activeAyundaPresetState.value = savedAyundaPreset
                 }
             } catch (e: Exception) {}
         }
@@ -211,14 +215,6 @@ class RacoGameAssistant(private val context: Context) : LifecycleOwner, ViewMode
         crosshairColorState.value = sharedPrefs.getString("crosshair_color_$packageName", sharedPrefs.getString("crosshair_color", "White")) ?: "White"
 
         var combinedCmd = ""
-        
-        var savedAyundaPreset = ""
-        try {
-            val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "cat /data/ProjectRaco/modes/$packageName 2>/dev/null"))
-            val lines = process.inputStream.bufferedReader().readLines()
-            if (lines.size >= 3) savedAyundaPreset = lines[2]
-        } catch (e: Exception) {}
-        activeAyundaPresetState.value = savedAyundaPreset
 
         val savedDndActive = sharedPrefs.getBoolean("dnd_active_$packageName", false)
         activeDndState.value = savedDndActive
@@ -379,36 +375,38 @@ class RacoGameAssistant(private val context: Context) : LifecycleOwner, ViewMode
             }.start()
         }
         
-        var combinedCmd = ""
         val pkg = currentPackageState.value
-        var gameAyundaActive = false
-        try {
-            val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "cat /data/ProjectRaco/modes/$pkg 2>/dev/null"))
-            val lines = process.inputStream.bufferedReader().readLines()
-            if (lines.size >= 3) {
-                gameAyundaActive = true
-            }
-        } catch (e: Exception) {}
-
-        if (gameAyundaActive) {
-            val hideCmd = """
-                rm -f /data/ProjectRaco/ayunda_active
-                sh /data/ProjectRaco/AyundaRusdi.sh >/dev/null 2>&1
-            """.trimIndent()
-            combinedCmd += "$hideCmd ; "
-        }
-        
-        if (activeDndState.value) {
-            combinedCmd += "cmd notification set_dnd off ; "
-        }
-        
+        val dndWasActive = activeDndState.value
         val savedUltraTouch = sharedPrefs.getBoolean("ultra_touch_$pkg", false)
-        if (savedUltraTouch) {
-            combinedCmd += "settings delete system pointer_speed ; resetprop --delete windowsmgr.max_events_per_sec ; "
-        }
-        
-        if (combinedCmd.isNotEmpty()) {
-            CoroutineScope(Dispatchers.IO).launch {
+        CoroutineScope(Dispatchers.IO).launch {
+            var combinedCmd = ""
+            var gameAyundaActive = false
+            try {
+                val process = ProcessBuilder("su", "-c", "cat /data/ProjectRaco/modes/$pkg 2>/dev/null").redirectErrorStream(true).start()
+                val lines = process.inputStream.bufferedReader().use { it.readLines() }
+                process.waitFor()
+                if (lines.size >= 3) {
+                    gameAyundaActive = true
+                }
+            } catch (e: Exception) {}
+
+            if (gameAyundaActive) {
+                val hideCmd = """
+                    rm -f /data/ProjectRaco/ayunda_active
+                    sh /data/ProjectRaco/AyundaRusdi.sh >/dev/null 2>&1
+                """.trimIndent()
+                combinedCmd += "$hideCmd ; "
+            }
+
+            if (dndWasActive) {
+                combinedCmd += "cmd notification set_dnd off ; "
+            }
+
+            if (savedUltraTouch) {
+                combinedCmd += "settings delete system pointer_speed ; resetprop --delete windowsmgr.max_events_per_sec ; "
+            }
+
+            if (combinedCmd.isNotEmpty()) {
                 try {
                     Runtime.getRuntime().exec(arrayOf("su", "-c", "$combinedCmd > /dev/null 2>&1"))
                 } catch (e: Exception) {}
